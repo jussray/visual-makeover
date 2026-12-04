@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { checkImageBytes } from "@/lib/mm/files";
 import { LIBRARY, libraryDataUrl } from "@/lib/mm/library";
 import { TAGS, type BoardItem } from "@/lib/mm/types";
+import { EntrySamples } from "@/components/mm/EntrySamples";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -55,9 +56,11 @@ function MoodBoard() {
     <div className="space-y-6">
       <header className="rise-in max-w-2xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-accent">Step 1</p>
-        <h1 className="mt-1 text-5xl leading-[1.05] sm:text-6xl">Gather what inspires you</h1>
-        <p className="mt-3 text-muted-foreground">Add at least 3 images — 8 to 12 works best. Note what you like about each so the brief reflects it.</p>
+        <h1 className="mt-1 text-5xl leading-[1.05] sm:text-6xl">Moodboard to Mockups</h1>
+        <p className="mt-3 text-muted-foreground">Turn your visual references and app idea into matching mobile screens and illustrated storyboard scenes. Start with at least 3 images, then note the colors, type or details you love — 8 to 12 images works best.</p>
       </header>
+
+      <EntrySamples />
 
       <div
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
