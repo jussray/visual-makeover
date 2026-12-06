@@ -21,7 +21,8 @@ with sync_playwright() as p:
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(origin, wait_until="networkidle")
-        expect(page.get_by_role("heading", name="Gather what inspires you")).to_be_visible()
+        expect(page.get_by_role("heading", name="Moodboard to Mockups", level=1, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="A glimpse of what you can create", level=2, exact=True)).to_be_visible()
         page.get_by_role("button", name="Browse reference library").click()
         expect(page.get_by_role("heading", name="Reference library")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"horizontal overflow at {width}px"
