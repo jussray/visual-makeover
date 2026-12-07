@@ -62,6 +62,19 @@
         <button id="exportBtn" class="ghost" disabled>Export makeover.json</button>
       </article>
     </section>
+    <section class="panel" id="studioChat" hidden aria-labelledby="studioChatTitle">
+      <p class="kicker">DESIGN ASSISTANT</p><h2 id="studioChatTitle">Ghost · Visual Makeover</h2>
+      <p class="fine">Ask about layout, typography, accessibility and website design. Only this conversation is sent to the AI provider, not browser captures or website data. Ghost cannot publish changes. Chat clears on refresh.</p>
+      <div id="studioChatLog" role="log" aria-live="polite" style="max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+      <form id="studioChatForm">
+        <label for="studioChatText">Ask Ghost</label>
+        <textarea id="studioChatText" rows="3" maxlength="2000" required style="display:block;width:100%;box-sizing:border-box"></textarea>
+        <label class="scope"><input id="studioChatConsent" type="checkbox" required> Send this conversation to the AI provider.</label>
+        <button id="studioChatSend" type="submit" class="primary">Send</button>
+        <button id="studioChatClear" type="button" class="ghost">Clear chat</button>
+        <p id="studioChatError" role="alert" class="fine"></p>
+      </form>
+    </section>
   </main>
 
   <dialog id="notice">
