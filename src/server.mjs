@@ -1,3 +1,4 @@
+import { validateChat, askStudio, createChatLimiter } from './studio-chat.mjs';
 import http from 'node:http';
 import { readFile, appendFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -301,7 +302,14 @@ function resolveBrowserRecovery(body, operaRetryCount) {
   return { evidence, decision, providerPageEvidence, runtimeMeta };
 }
 
+const allowStudioChat = createChatLimiter();
 async function api(req, res, pathname) {
+  if (pathname === '/api/studio-chat' && req.method === 'POST') {
+    const session = requireSession(req);
+    const messages = validateChat(await bodyJson(req));
+    if (!allowStudioChat(session.identity.sub)) return json(res, 429, {error:'Too many chat requests. Try again later.'});
+    return json(res, 200, {reply: await askStudio(messages)});
+  }
   if (pathname === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true, noticeVersion: NOTICE_VERSION });
   if (pathname === '/api/browser/recovery/schema' && req.method === 'GET') {
     return json(res, 200, {
