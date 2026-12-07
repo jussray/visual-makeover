@@ -48,6 +48,7 @@ async function ensureSession() {
   if (state.session) return;
   const data = await api('/api/auth/session', { method: 'POST', body: '{}' });
   state.session = data.token;
+  $('#studioChat').hidden = false;
   $('#identityCheck').textContent = '✓';
   addReceipt(data.receipt);
 }
@@ -204,3 +205,53 @@ api('/api/browser/opera/status').then(s => {
   $('#operaStatus').textContent = 'Opera adapter status unavailable';
 });
 ensureSession().catch(()=>{});
+
+const chatTurns = [];
+let chatBusy = false;
+function renderStudioChat() {
+  $('#studioChatLog').replaceChildren(...chatTurns.map(turn => {
+    const p = document.createElement('p');
+    const label = document.createElement('strong');
+    label.textContent = turn.role === 'user' ? 'You: ' : 'Ghost: ';
+    p.append(label, document.createTextNode(turn.content));
+    return p;
+  }));
+}
+$('#studioChatForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const input = $('#studioChatText'), consent = $('#studioChatConsent');
+  if (chatBusy || !state.session || !consent.checked || !input.value.trim()) return;
+  chatBusy = true;
+  const send = $('#studioChatSend'), clear = $('#studioChatClear');
+  send.disabled = clear.disabled = input.disabled = consent.disabled = true;
+  $('#studioChatError').textContent = '';
+  const next = [...chatTurns.slice(-14), {role:'user',content:input.value.trim()}];
+  try {
+    const result = await api('/api/studio-chat', {method:'POST',body:JSON.stringify({consent:true,messages:next})});
+    chatTurns.splice(0,chatTurns.length,...next,{role:'assistant',content:result.reply});
+    input.value = '';
+    renderStudioChat();
+  } catch (error) {
+    $('#studioChatError').textContent = error.message || 'Chat unavailable. Try again.';
+    if (error.status === 401) {
+      state.session = null;
+      chatTurns.length = 0;
+      input.value = '';
+      consent.checked = false;
+      renderStudioChat();
+      $('#studioChat').hidden = true;
+      await ensureSession().catch(()=>{});
+    }
+  } finally {
+    chatBusy = false;
+    send.disabled = clear.disabled = input.disabled = consent.disabled = false;
+  }
+});
+$('#studioChatClear').addEventListener('click', () => {
+  if(chatBusy)return;
+  chatTurns.length = 0;
+  $('#studioChatText').value = '';
+  $('#studioChatConsent').checked = false;
+  $('#studioChatError').textContent = '';
+  renderStudioChat();
+});
