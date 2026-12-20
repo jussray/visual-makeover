@@ -2,7 +2,7 @@
 
 ## Current source evidence — 2026-12-20
 
-**Current main:** `b400d9b6e8ae54b55048ea66f526b059b962a9e6`. Exact-main `verify` and MoodMockup verification passed.
+**Application-code commit audited:** `b400d9b6e8ae54b55048ea66f526b059b962a9e6`. This README status addition is documentation-only. Exact-main `verify` and MoodMockup verification passed.
 
 These checks validate source contracts and the local proposal flow. They do not prove a live Opera/browser connector, a production Cloudflare Access session, an authenticated website inspection, or a deployed makeover service. Browser access still requires the explicit app sign-in plus origin/capability/expiry grant described below; no cookie or provider authority is inherited.
 
