@@ -1,3 +1,4 @@
+import { captureBinding, matchesBinding } from "./result-binding.js";
 const $ = s => document.querySelector(s);
 const RECOVERY_BOOLEAN_KEYS = [
   'directCapabilitySufficient',
@@ -19,7 +20,9 @@ const state = {
   browserRoute: null,
   captureIds: [],
   analysisEvidence: [],
-  promptOsHandoff: null
+  promptOsHandoff: null,
+  resultBinding: null,
+  lastResult: null
 };
 const NOTICE_VERSION = '2026-10-07.v2';
 
@@ -41,12 +44,13 @@ async function api(path, options = {}) {
 function addReceipt(r) {
   if (!r) return;
   state.receipts.unshift(r);
-  $('#receipts').innerHTML = state.receipts.slice(0, 8).map(x => `<div class="receipt"><time>${new Date(x.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time><div><b>${x.event}</b><br><span>${x.origin || x.url || ''}</span></div></div>`).join('');
+  $('#receipts').innerHTML = state.receipts.slice(0, 8).map(x => `<div class="receipt"><time>${new Date(x.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time><div><b>${escapeHtml(x.event)}</b><br><span>${escapeHtml(x.origin || x.url || '')}</span></div></div>`).join('');
 }
 
 async function ensureSession() {
   if (state.session) return;
   const data = await api('/api/auth/session', { method: 'POST', body: '{}' });
+  if (state.grant) { markResultStale(); state.grant = null; }
   state.session = data.token;
   $('#studioChat').hidden = false;
   $('#identityCheck').textContent = '✓';
@@ -98,6 +102,14 @@ function renderEvidence(evidence = state.runtimeEvidence) {
   $('#routeState').textContent = state.browserRoute ?? (evidence.complete ? 'route evidence complete' : 'route evidence pending');
 }
 
+function markResultStale() {
+  state.resultBinding = null;
+  $('#exportBtn').disabled = true;
+  $('#analysisState').textContent = state.lastResult ? 'stale · previous proposal' : 'waiting';
+  $('#analysisState').classList.add('muted');
+}
+$('#url').addEventListener('input', markResultStale);
+
 $('#grantBtn').addEventListener('click', async () => {
   await ensureSession();
   $('#notice').showModal();
@@ -109,7 +121,10 @@ $('#acceptGrant').addEventListener('click', async e => {
     await ensureSession();
     const targetUrl = $('#url').value.trim();
     const data = await api('/api/browser/grants', { method: 'POST', body: JSON.stringify({ targetUrl, scopes: selectedScopes(), providers: selectedProviders(), accepted: true, noticeVersion: NOTICE_VERSION }) });
+    markResultStale();
     state.grant = { token: data.token, ...data.grant };
+    const grantId = state.grant.id;
+    setTimeout(() => { if (state.grant?.id === grantId) markResultStale(); }, Math.max(0, state.grant.expiresAt - Date.now()));
     renderEvidence(state.runtimeEvidence);
     $('#grantCheck').textContent = '✓';
     $('#authState').textContent = 'granted';
@@ -122,17 +137,22 @@ $('#acceptGrant').addEventListener('click', async e => {
 $('#startBtn').addEventListener('click', async () => {
   const button = $('#startBtn');
   try {
+    markResultStale();
     button.disabled = true; button.textContent = 'Inspecting…';
+    $('#url').disabled = $('#grantBtn').disabled = true;
     await ensureSession();
     if (!state.grant || !state.grant.scopes.includes('scrape:public') || state.grant.origin !== new URL($('#url').value).origin) {
       $('#notice input[value="scrape:public"]').checked = true;
       $('#notice').showModal();
       throw new Error('Grant public scrape access for this site, then inspect again.');
     }
-    const scrape = await api('/api/scrape', { method: 'POST', body: JSON.stringify({ url: $('#url').value.trim() }) });
-    state.signals = scrape.signals; addReceipt(scrape.receipt);
-    $('#browserAddress').textContent = new URL(state.signals.url).hostname;
-    state.captureIds = [];
+    const binding = captureBinding($('#url').value, state.grant);
+    if (!binding) throw new Error('Grant expired or target changed. Review browser notice.');
+    const scrape = await api('/api/scrape', { method: 'POST', body: JSON.stringify({ url: binding.url }) });
+    const signals = scrape.signals; addReceipt(scrape.receipt);
+    $('#browserAddress').textContent = new URL(signals.url).hostname;
+    const captureIds = [];
+    const remember = (capture) => { if (capture?.id && !captureIds.includes(capture.id)) captureIds.push(capture.id); };
     if (state.grant.scopes.includes('browser:read')) {
       try {
         const captured = await api('/api/browser/inspect', {
@@ -140,7 +160,7 @@ $('#startBtn').addEventListener('click', async () => {
           body: JSON.stringify(browserInspectBody('tab_content'))
         });
         state.browserRoute = captured.decision.route;
-        rememberCapture(captured.capture);
+        remember(captured.capture);
         captured.receipts?.forEach(addReceipt);
         renderEvidence(captured.evidence);
 
@@ -149,7 +169,7 @@ $('#startBtn').addEventListener('click', async () => {
             method: 'POST',
             body: JSON.stringify(browserInspectBody('screenshot'))
           });
-          rememberCapture(screenshot.capture);
+          remember(screenshot.capture);
           screenshot.receipts?.forEach(addReceipt);
         } catch (screenshotError) {
           if (Array.isArray(screenshotError.data?.receipts)) screenshotError.data.receipts.forEach(addReceipt);
@@ -165,32 +185,39 @@ $('#startBtn').addEventListener('click', async () => {
     }
     const analyzed = await api('/api/analyze', {
       method: 'POST',
-      body: JSON.stringify({ signals: state.signals, captureIds: state.captureIds })
+      body: JSON.stringify({ signals, captureIds })
     });
-    state.plan = analyzed.plan;
-    state.analysisEvidence = analyzed.evidence ?? [];
     addReceipt(analyzed.receipt);
 
     const handoff = await api('/api/handoff/promptos', {
       method: 'POST',
-      body: JSON.stringify({ signals: state.signals, captureIds: state.captureIds })
+      body: JSON.stringify({ signals, captureIds })
     });
-    state.promptOsHandoff = handoff.artifact;
     addReceipt(handoff.receipt);
+    if (!matchesBinding(binding, $('#url').value, state.grant)) throw new Error('Inspection changed or grant expired; proposal not current.');
+    const resultHtml = `<h3>${escapeHtml(analyzed.plan.summary)}</h3><p>${escapeHtml(analyzed.plan.direction)}</p><ul>${analyzed.plan.recommendations.map(r => `<li><b>${escapeHtml(r.area)}</b> · ${escapeHtml(r.change)}</li>`).join('')}</ul>`;
+    // Commit only after all asynchronous work succeeds for the same bound target.
+    state.lastResult = { source: signals, browserEvidence: analyzed.evidence ?? [], makeover: analyzed.plan,
+      promptOsHandoff: handoff.artifact, authority: { origin: state.grant.origin, scopes: [...state.grant.scopes],
+        providers: [...state.grant.providers], grantExpiresAt: state.grant.expiresAt }, generatedAt: new Date().toISOString() };
+    state.resultBinding = binding;
 
-    $('#analysisState').textContent = state.captureIds.length ? `ready · ${state.captureIds.length} browser proof` : 'ready · scrape evidence';
+    $('#analysisState').textContent = captureIds.length ? `ready · ${captureIds.length} browser proof` : 'ready · scrape evidence';
     $('#analysisState').classList.remove('muted');
     $('#resultEmpty').classList.add('hidden'); $('#result').classList.remove('hidden');
-    $('#result').innerHTML = `<h3>${escapeHtml(state.plan.summary)}</h3><p>${escapeHtml(state.plan.direction)}</p><ul>${state.plan.recommendations.map(r => `<li><b>${escapeHtml(r.area)}</b> · ${escapeHtml(r.change)}</li>`).join('')}</ul>`;
+    $('#result').innerHTML = resultHtml;
     $('#exportBtn').disabled = false;
   } catch (err) {
     if (!/Grant public scrape access/.test(err.message)) alert(err.message);
-  } finally { button.disabled = false; button.textContent = 'Inspect site'; }
+  } finally { button.disabled = false; button.textContent = 'Inspect site'; $('#url').disabled = $('#grantBtn').disabled = false; }
 });
 
 $('#exportBtn').addEventListener('click', () => {
-  if (!state.plan) return;
-  const bundle = { version: 2, generatedAt: new Date().toISOString(), source: state.signals, browserEvidence: state.analysisEvidence, makeover: state.plan, promptOsHandoff: state.promptOsHandoff, authority: { origin: state.grant?.origin, scopes: state.grant?.scopes, providers: state.grant?.providers, grantExpiresAt: state.grant?.expiresAt }, note: 'This file is an evidence-bound proposal. It does not publish changes or transfer browser authority.' };
+  if (!state.lastResult || !matchesBinding(state.resultBinding, $('#url').value, state.grant)) {
+    markResultStale();
+    return;
+  }
+  const bundle = { version: 2, ...state.lastResult, note: 'This file is an evidence-bound proposal. It does not publish changes or transfer browser authority.' };
   const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'makeover.json'; a.click(); URL.revokeObjectURL(a.href);
 });
@@ -255,3 +282,4 @@ $('#studioChatClear').addEventListener('click', () => {
   $('#studioChatError').textContent = '';
   renderStudioChat();
 });
+
